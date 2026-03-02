@@ -184,6 +184,65 @@ export const SimpleReplacer: Replacer = function* (_content, find) {
   yield find
 }
 
+// Helper function to remove line number prefix from read tool output
+function removeLineNumberPrefix(line: string): string {
+  // Matches patterns like "123: content" or "1: content" at the start of a line
+  // This handles the read tool's output format: <lineNumber>: <content>
+  return line.replace(/^\d+: /, "")
+}
+
+// Replacer that handles the read tool's line number prefixes
+// e.g., "1: import z from 'zod'" -> "import z from 'zod'"
+export const ReadToolOutputReplacer: Replacer = function* (content, find) {
+  const originalLines = content.split("\n")
+  const searchLines = find.split("\n")
+
+  if (searchLines[searchLines.length - 1] === "") {
+    searchLines.pop()
+  }
+
+  // Try to find matches where searchLines match after removing line number prefixes
+  for (let i = 0; i <= originalLines.length - searchLines.length; i++) {
+    let matches = true
+
+    for (let j = 0; j < searchLines.length; j++) {
+      const originalLine = originalLines[i + j]
+      const searchLine = searchLines[j]
+
+      // First try exact match
+      if (originalLine !== searchLine) {
+        // Then try with line number prefix removed from search line
+        const searchWithoutPrefix = removeLineNumberPrefix(searchLine)
+        if (originalLine !== searchWithoutPrefix) {
+          // Finally try with both trimmed
+          if (originalLine.trim() !== searchWithoutPrefix.trim()) {
+            matches = false
+            break
+          }
+        }
+      }
+    }
+
+    if (matches) {
+      // Return the actual content from the file (without line number prefixes)
+      let matchStartIndex = 0
+      for (let k = 0; k < i; k++) {
+        matchStartIndex += originalLines[k].length + 1
+      }
+
+      let matchEndIndex = matchStartIndex
+      for (let k = 0; k < searchLines.length; k++) {
+        matchEndIndex += originalLines[i + k].length
+        if (k < searchLines.length - 1) {
+          matchEndIndex += 1 // Add newline character except for the last line
+        }
+      }
+
+      yield content.substring(matchStartIndex, matchEndIndex)
+    }
+  }
+}
+
 export const LineTrimmedReplacer: Replacer = function* (content, find) {
   const originalLines = content.split("\n")
   const searchLines = find.split("\n")
@@ -623,6 +682,7 @@ export function replace(content: string, oldString: string, newString: string, r
 
   for (const replacer of [
     SimpleReplacer,
+    ReadToolOutputReplacer,
     LineTrimmedReplacer,
     BlockAnchorReplacer,
     WhitespaceNormalizedReplacer,
